@@ -1,0 +1,243 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: aws-study
+
+Parameters:
+  DBPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+    Description: The database root account password
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: EC2 key pair name         
+
+Resources:
+  studyVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: aws-study-vpc
+
+  PublicSubnet1a:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref studyVPC
+      CidrBlock: 10.0.0.0/20
+      AvailabilityZone: ap-northeast-1a
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-study-public-subnet-1
+
+  PublicSubnet1c:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref studyVPC
+      CidrBlock: 10.0.16.0/20
+      AvailabilityZone: ap-northeast-1c
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-study-public-subnet-2
+
+  PrivateSubnet1a:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref studyVPC
+      CidrBlock: 10.0.128.0/20
+      AvailabilityZone: ap-northeast-1a
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-study-private-subnet-1
+
+  PrivateSubnet1c:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref studyVPC
+      CidrBlock: 10.0.144.0/20
+      AvailabilityZone: ap-northeast-1c
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-study-private-subnet-2
+
+  StudyInternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: aws-study-igw
+
+  StudyVPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref studyVPC
+      InternetGatewayId: !Ref StudyInternetGateway
+
+  StudyPublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref studyVPC
+      Tags:
+        - Key: Name
+          Value: aws-study-public-rt
+
+  StudyPublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: StudyVPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref StudyPublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref StudyInternetGateway
+
+  PublicSubnet1aRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1a
+      RouteTableId: !Ref StudyPublicRouteTable
+
+  PublicSubnet1cRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1c
+      RouteTableId: !Ref StudyPublicRouteTable
+
+  StudyPrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref studyVPC
+      Tags:
+        - Key: Name
+          Value: aws-study-private-rt
+
+  PrivateSubnet1aRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1a
+      RouteTableId: !Ref StudyPrivateRouteTable
+
+  PrivateSubnet1cRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1c
+      RouteTableId: !Ref StudyPrivateRouteTable
+
+  StudySecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow SSH and HTTP and HTTPS
+      VpcId: !Ref studyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: aws-study-sg
+
+  StudySecurityGroupRDS:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow MySQL from EC2
+      VpcId: !Ref studyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref StudySecurityGroup
+
+  StudyDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: RDS subnet group
+      SubnetIds:
+        - !Ref PrivateSubnet1a
+        - !Ref PrivateSubnet1c
+
+  StudyEC2Instance:
+      Type: 'AWS::EC2::Instance'
+      Properties: 
+        ImageId: ami-0cf6f44659722ef7f
+        InstanceType: t2.micro
+        SubnetId: !Ref PublicSubnet1a            
+        SecurityGroupIds:                         
+          - !Ref StudySecurityGroup
+        KeyName: !Ref KeyName
+        Tags:
+        - Key: Name
+          Value: aws-study-ec2
+
+  StudyLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+        Name: study-elb
+        Type: application
+        Scheme: internet-facing
+        Subnets:
+        - !Ref PublicSubnet1a
+        - !Ref PublicSubnet1c
+        SecurityGroups: 
+        - !Ref StudySecurityGroup
+
+  StudyHTTPlistener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref StudyLoadBalancer
+      Protocol: HTTP
+      Port: 8080
+      DefaultActions:
+        - Type: "forward"
+          TargetGroupArn: !Ref StudyTargetGroup
+                        
+  StudyTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: study-target-group
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      VpcId: !Ref studyVPC
+      Targets:
+        - Id: !Ref StudyEC2Instance
+          Port: 8080 
+
+  StudyRDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      AllocatedStorage: 20
+      StorageType: gp2
+      AllowMajorVersionUpgrade: false
+      AutoMinorVersionUpgrade: true
+      DBSubnetGroupName: !Ref StudyDBSubnetGroup
+      VPCSecurityGroups:
+        - !Ref StudySecurityGroupRDS
+      DBInstanceClass: db.t4g.micro
+      Port: 3306
+      DBName: awsstudy
+      Engine: mysql
+      MasterUsername: root
+      MasterUserPassword: Hiroki85
+      Tags:
+        - Key: Name
+          Value: aws-study-rds
