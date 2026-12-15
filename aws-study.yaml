@@ -9,7 +9,11 @@ Parameters:
     Description: The database root account password
   KeyName:
     Type: AWS::EC2::KeyPair::KeyName
-    Description: EC2 key pair name         
+    Description: EC2 key pair name    
+
+  AllowedSSHCidr:
+    Type: String
+    Description: Your public IP address in CIDR notation for SSH access         
 
 Resources:
   studyVPC:
@@ -50,7 +54,7 @@ Resources:
       VpcId: !Ref studyVPC
       CidrBlock: 10.0.128.0/20
       AvailabilityZone: ap-northeast-1a
-      MapPublicIpOnLaunch: true
+      MapPublicIpOnLaunch: false
       Tags:
         - Key: Name
           Value: aws-study-private-subnet-1
@@ -61,7 +65,7 @@ Resources:
       VpcId: !Ref studyVPC
       CidrBlock: 10.0.144.0/20
       AvailabilityZone: ap-northeast-1c
-      MapPublicIpOnLaunch: true
+      MapPublicIpOnLaunch: false
       Tags:
         - Key: Name
           Value: aws-study-private-subnet-2
@@ -136,15 +140,24 @@ Resources:
         - IpProtocol: tcp
           FromPort: 22
           ToPort: 22
-          CidrIp: 221.103.2.45/32
+          CidrIp: !Ref AllowedSSHCidr
         - IpProtocol: tcp
-          FromPort: 80
-          ToPort: 80
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref StudyALBSecurityGroup
+      SecurityGroupEgress:
+        - IpProtocol: -1
           CidrIp: 0.0.0.0/0
-        - IpProtocol: tcp
-          FromPort: 443
-          ToPort: 443
-          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: aws-study-sg
+
+  StudyALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP and HTTPS from internet
+      VpcId: !Ref studyVPC
+      SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 8080
           ToPort: 8080
@@ -154,7 +167,7 @@ Resources:
           CidrIp: 0.0.0.0/0
       Tags:
         - Key: Name
-          Value: aws-study-sg
+          Value: aws-study-alb-sg        
 
   StudySecurityGroupRDS:
     Type: AWS::EC2::SecurityGroup
@@ -176,17 +189,17 @@ Resources:
         - !Ref PrivateSubnet1c
 
   StudyEC2Instance:
-      Type: 'AWS::EC2::Instance'
-      Properties: 
-        ImageId: ami-0cf6f44659722ef7f
-        InstanceType: t2.micro
-        SubnetId: !Ref PublicSubnet1a            
-        SecurityGroupIds:                         
-          - !Ref StudySecurityGroup
-        KeyName: !Ref KeyName
-        Tags:
-        - Key: Name
-          Value: aws-study-ec2
+    Type: 'AWS::EC2::Instance'
+    Properties: 
+      ImageId: ami-0cf6f44659722ef7f
+      InstanceType: t2.micro
+      SubnetId: !Ref PublicSubnet1a            
+      SecurityGroupIds:                         
+        - !Ref StudySecurityGroup
+      KeyName: !Ref KeyName
+      Tags:
+      - Key: Name
+        Value: aws-study-ec2
 
   StudyLoadBalancer:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
@@ -198,7 +211,7 @@ Resources:
         - !Ref PublicSubnet1a
         - !Ref PublicSubnet1c
         SecurityGroups: 
-        - !Ref StudySecurityGroup
+        - !Ref StudyALBSecurityGroup
 
   StudyHTTPlistener:
     Type: AWS::ElasticLoadBalancingV2::Listener
@@ -215,7 +228,7 @@ Resources:
     Properties:
       Name: study-target-group
       Protocol: HTTP
-      Port: 80
+      Port: 8080
       TargetType: instance
       VpcId: !Ref studyVPC
       Targets:
@@ -230,6 +243,7 @@ Resources:
       AllowMajorVersionUpgrade: false
       AutoMinorVersionUpgrade: true
       DBSubnetGroupName: !Ref StudyDBSubnetGroup
+      PubliclyAccessible: false
       VPCSecurityGroups:
         - !Ref StudySecurityGroupRDS
       DBInstanceClass: db.t4g.micro
@@ -237,7 +251,7 @@ Resources:
       DBName: awsstudy
       Engine: mysql
       MasterUsername: root
-      MasterUserPassword: Hiroki85
+      MasterUserPassword: !Ref DBPassword
       Tags:
         - Key: Name
           Value: aws-study-rds
