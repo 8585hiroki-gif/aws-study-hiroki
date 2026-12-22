@@ -131,10 +131,10 @@ Resources:
       SubnetId: !Ref PrivateSubnet1c
       RouteTableId: !Ref StudyPrivateRouteTable
 
-  StudySecurityGroup:
+  StudySecurityGroupEC2:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow SSH and HTTP and HTTPS
+      GroupDescription: Allow SSH from specified IP and application traffic from ALB
       VpcId: !Ref studyVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -155,7 +155,7 @@ Resources:
   StudyALBSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP and HTTPS from internet
+      GroupDescription: Allow browser traffic on port 8080
       VpcId: !Ref studyVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -167,7 +167,8 @@ Resources:
           CidrIp: 0.0.0.0/0
       Tags:
         - Key: Name
-          Value: aws-study-alb-sg        
+          Value: aws-study-alb-sg
+
 
   StudySecurityGroupRDS:
     Type: AWS::EC2::SecurityGroup
@@ -178,7 +179,7 @@ Resources:
         - IpProtocol: tcp
           FromPort: 3306
           ToPort: 3306
-          SourceSecurityGroupId: !Ref StudySecurityGroup
+          SourceSecurityGroupId: !Ref StudySecurityGroupEC2
 
   StudyDBSubnetGroup:
     Type: AWS::RDS::DBSubnetGroup
@@ -195,11 +196,33 @@ Resources:
       InstanceType: t2.micro
       SubnetId: !Ref PublicSubnet1a            
       SecurityGroupIds:                         
-        - !Ref StudySecurityGroup
+        - !Ref StudySecurityGroupEC2
       KeyName: !Ref KeyName
       Tags:
       - Key: Name
         Value: aws-study-ec2
+
+  StudyEC2CPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: aws-study-cpu-alarm
+      AlarmDescription: "Aws-study EC2のcpu使用率が70％を超えました"
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Unit: Percent
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref StudyEC2Instance
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 70
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: missing
+      ActionsEnabled: true
+      AlarmActions:
+        - arn:aws:sns:ap-northeast-1:491946435096:aws-study
 
   StudyLoadBalancer:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
@@ -255,3 +278,50 @@ Resources:
       Tags:
         - Key: Name
           Value: aws-study-rds
+
+  StudyACL:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: aws-study-web-acl
+      Description: AWS WAF for aws-study ALB
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: aws-study-web-acl
+      Rules:
+      - Name: AWSManagedRulesCommonRuleSet
+        Priority: 1
+        OverrideAction:
+          None: {}
+        Statement:
+          ManagedRuleGroupStatement:
+            VendorName: AWS
+            Name: AWSManagedRulesCommonRuleSet
+        VisibilityConfig:
+          SampledRequestsEnabled: true
+          CloudWatchMetricsEnabled: true
+          MetricName: AWS-AWSManagedRulesCommonRuleSet
+
+  StudyACLAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties:
+      ResourceArn: !Ref StudyLoadBalancer
+      WebACLArn: !GetAtt StudyACL.Arn
+
+  StudyWAFLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: aws-waf-logs-aws-study
+      RetentionInDays: 7
+
+  StudyWAFLoggingConfiguration:
+    Type: AWS::WAFv2::LoggingConfiguration
+    DependsOn:
+      - StudyWAFLogGroup
+    Properties:
+      ResourceArn: !GetAtt StudyACL.Arn
+      LogDestinationConfigs:
+        - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:aws-waf-logs-aws-study
