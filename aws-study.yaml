@@ -152,24 +152,6 @@ Resources:
         - Key: Name
           Value: aws-study-sg
 
-  StudyALBSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: Allow browser traffic on port 8080
-      VpcId: !Ref studyVPC
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 8080
-          ToPort: 8080
-          CidrIp: 0.0.0.0/0
-      SecurityGroupEgress:
-        - IpProtocol: -1
-          CidrIp: 0.0.0.0/0
-      Tags:
-        - Key: Name
-          Value: aws-study-alb-sg
-
-
   StudySecurityGroupRDS:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -236,12 +218,29 @@ Resources:
         SecurityGroups: 
         - !Ref StudyALBSecurityGroup
 
+  StudyALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow browser traffic on port 80
+      VpcId: !Ref studyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: aws-study-alb-sg      
+
   StudyHTTPlistener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
       LoadBalancerArn: !Ref StudyLoadBalancer
       Protocol: HTTP
-      Port: 8080
+      Port: 80
       DefaultActions:
         - Type: "forward"
           TargetGroupArn: !Ref StudyTargetGroup
@@ -324,4 +323,4 @@ Resources:
     Properties:
       ResourceArn: !GetAtt StudyACL.Arn
       LogDestinationConfigs:
-        - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:aws-waf-logs-aws-study
+        - !GetAtt StudyWAFLogGroup.Arn
