@@ -155,12 +155,12 @@ Resources:
   StudyALBSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow browser traffic on port 8080
+      GroupDescription: Allow browser traffic on port 80
       VpcId: !Ref studyVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
-          FromPort: 8080
-          ToPort: 8080
+          FromPort: 80
+          ToPort: 80
           CidrIp: 0.0.0.0/0
       SecurityGroupEgress:
         - IpProtocol: -1
@@ -241,7 +241,7 @@ Resources:
     Properties:
       LoadBalancerArn: !Ref StudyLoadBalancer
       Protocol: HTTP
-      Port: 8080
+      Port: 80
       DefaultActions:
         - Type: "forward"
           TargetGroupArn: !Ref StudyTargetGroup
